@@ -5,6 +5,8 @@ import { formatRelativeTime } from "@/lib/activity/format-relative-time";
 import { getRecentFiles } from "@/lib/activity/recent-files";
 import { getActivitySummary } from "@/lib/activity/summary";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "NE",
   description: "英语阅读学习工作台",

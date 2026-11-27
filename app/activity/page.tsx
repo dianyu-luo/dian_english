@@ -12,6 +12,8 @@ import { getRecentEdits } from "@/lib/activity/recent-edits";
 import { getRecentFiles } from "@/lib/activity/recent-files";
 import { getActivitySummary } from "@/lib/activity/summary";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "浏览数据",
   description: "页面使用时间、最近访问与编辑",
