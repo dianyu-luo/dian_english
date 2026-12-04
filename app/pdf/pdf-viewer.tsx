@@ -211,6 +211,14 @@ function pageNumberFromFrame(frame: Element | null): number | null {
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'));
+}
+
 function NoteMarkerIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -502,6 +510,8 @@ export default function PdfViewer({
     y2: number;
   } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewerPaneRef = useRef<HTMLDivElement>(null);
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
   const pageProxyRef = useRef<Map<number, PDFPageProxy>>(new Map());
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -2192,6 +2202,81 @@ export default function PdfViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedAnnotationId, drawTool, annotations, deleteAnnotation]);
 
+  // 鼠标位于 PDF 阅读面板内时，按空格向下翻半页（Shift + 空格向上翻半页）
+  useEffect(() => {
+    const updatePointerPos = (e: PointerEvent) => {
+      lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const clearPointerPos = () => {
+      lastPointerPosRef.current = null;
+    };
+
+    window.addEventListener("pointermove", updatePointerPos, { passive: true });
+    window.addEventListener("pointerdown", updatePointerPos, { passive: true });
+    document.addEventListener("mouseleave", clearPointerPos);
+    return () => {
+      window.removeEventListener("pointermove", updatePointerPos);
+      window.removeEventListener("pointerdown", updatePointerPos);
+      document.removeEventListener("mouseleave", clearPointerPos);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!file || booting || paused) return;
+
+    const isPointerInsidePane = (pane: HTMLElement) => {
+      if (pane.matches(":hover")) return true;
+      const pos = lastPointerPosRef.current;
+      if (!pos) return false;
+      const hit = document.elementFromPoint(pos.x, pos.y);
+      return Boolean(hit && pane.contains(hit));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+
+      const pane = viewerPaneRef.current;
+      const scrollArea = scrollAreaRef.current;
+      if (!pane || !scrollArea || !isPointerInsidePane(pane)) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+
+      e.preventDefault();
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
+      }
+
+      const direction = e.shiftKey ? -1 : 1;
+      const step = Math.max(1, Math.round(scrollArea.clientHeight * 0.8));
+      const behavior: ScrollBehavior = e.repeat ? "auto" : "smooth";
+
+      if (viewModeRef.current === "continuous") {
+        scrollArea.scrollBy({ top: direction * step, behavior });
+        return;
+      }
+
+      if (direction > 0) {
+        const atBottom =
+          scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 2;
+        if (atBottom) {
+          if (pageNumberRef.current < numPagesRef.current) goNextPage();
+        } else {
+          scrollArea.scrollBy({ top: step, behavior });
+        }
+      } else {
+        const atTop = scrollArea.scrollTop <= 2;
+        if (atTop) {
+          if (pageNumberRef.current > 1) goPrevPage();
+        } else {
+          scrollArea.scrollBy({ top: -step, behavior });
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [file, booting, paused, goNextPage, goPrevPage]);
+
   const hoveredPinItem = useMemo(() => {
     if (!hoveredPin || draggingPin || activePin || markerMenu) return null;
     const pin = pins.find((p) => p.id === hoveredPin.id && p.type === hoveredPin.kind);
@@ -2510,7 +2595,7 @@ export default function PdfViewer({
                 />
               ) : null}
 
-              <div className="relative min-h-0 min-w-0 flex-1">
+              <div ref={viewerPaneRef} className="relative min-h-0 min-w-0 flex-1">
                 {file && !booting && viewMode === "paged" ? (
                   <>
                     <button
