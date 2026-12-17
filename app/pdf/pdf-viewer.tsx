@@ -834,7 +834,7 @@ export default function PdfViewer({
     }
 
     const menuW = 88;
-    const menuH = 40;
+    const menuH = 72;
     const preferX = e.clientX + 8;
     const preferY = e.clientY + 18;
     const x = Math.min(Math.max(8, preferX), window.innerWidth - menuW - 8);
@@ -1776,7 +1776,6 @@ export default function PdfViewer({
           fileName: info.fileName,
           word: info.word,
           type: info.type,
-          note: "",
           pageNumber: info.pageNumber,
           rect: info.rect,
           contextBefore: info.contextBefore,
@@ -1796,6 +1795,53 @@ export default function PdfViewer({
       setError(err instanceof Error ? err.message : "创建笔记失败");
     }
   }, [selectionMenu, closeSelectionMenu, openWordMarkEditor]);
+
+  const handleCreateWordMark = useCallback(async () => {
+    if (!selectionMenu) {
+      closeSelectionMenu();
+      return;
+    }
+    const { info } = selectionMenu;
+    closeSelectionMenu();
+    window.getSelection()?.removeAllRanges();
+    try {
+      const res = await fetch("/api/pdf/words", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: info.fileName,
+          word: info.word,
+          type: info.type,
+          pageNumber: info.pageNumber,
+          rect: info.rect,
+          contextBefore: info.contextBefore,
+          contextAfter: info.contextAfter,
+          locator: info.locator,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "创建标注失败");
+      }
+      let item = data.item as PdfWordMark;
+      if (!item.note.trim()) {
+        const patchRes = await fetch("/api/pdf/words", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id, note: "?" }),
+        });
+        const patchData = await patchRes.json();
+        if (!patchRes.ok || !patchData.ok) {
+          throw new Error(patchData.error ?? "创建标注失败");
+        }
+        item = patchData.item as PdfWordMark;
+      }
+      setWordMarks((prev) => [item, ...prev.filter((m) => m.id !== item.id)]);
+      onWordMarksChangeRef.current?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "创建标注失败");
+    }
+  }, [selectionMenu, closeSelectionMenu]);
 
   const saveWordMarkNote = useCallback(async () => {
     if (activeWordMarkId == null) return;
@@ -2276,6 +2322,43 @@ export default function PdfViewer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [file, booting, paused, goNextPage, goPrevPage]);
+
+  // 单页模式：↑↓ 按视口高度 10% 滚动；滚到顶/底不换页
+  useEffect(() => {
+    if (!file || booting || paused) return;
+
+    const isPointerInsidePane = (pane: HTMLElement) => {
+      if (pane.matches(":hover")) return true;
+      const pos = lastPointerPosRef.current;
+      if (!pos) return false;
+      const hit = document.elementFromPoint(pos.x, pos.y);
+      return Boolean(hit && pane.contains(hit));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (viewModeRef.current !== "paged") return;
+
+      const pane = viewerPaneRef.current;
+      const scrollArea = scrollAreaRef.current;
+      if (!pane || !scrollArea || !isPointerInsidePane(pane)) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+
+      e.preventDefault();
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
+      }
+
+      const direction = e.key === "ArrowDown" ? 1 : -1;
+      const step = Math.max(1, Math.round(scrollArea.clientHeight * 0.5));
+      const behavior: ScrollBehavior = e.repeat ? "auto" : "smooth";
+      scrollArea.scrollBy({ top: direction * step, behavior });
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [file, booting, paused]);
 
   const hoveredPinItem = useMemo(() => {
     if (!hoveredPin || draggingPin || activePin || markerMenu) return null;
@@ -3043,6 +3126,14 @@ export default function PdfViewer({
             onClick={() => void handleCreateWordNote()}
           >
             添加笔记
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="block w-full px-3 py-1.5 text-left text-sm text-[#1c1917] hover:bg-[#efebe4]"
+            onClick={() => void handleCreateWordMark()}
+          >
+            添加标注
           </button>
         </div>
       ) : null}
