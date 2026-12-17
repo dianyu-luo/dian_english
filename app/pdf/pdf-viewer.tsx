@@ -1804,6 +1804,7 @@ export default function PdfViewer({
     const { info } = selectionMenu;
     closeSelectionMenu();
     window.getSelection()?.removeAllRanges();
+    const selectedText = (info.raw || info.word).trim();
     try {
       const res = await fetch("/api/pdf/words", {
         method: "POST",
@@ -1824,11 +1825,12 @@ export default function PdfViewer({
         throw new Error(data.error ?? "创建标注失败");
       }
       let item = data.item as PdfWordMark;
-      if (!item.note.trim()) {
+      const existingNote = item.note.trim();
+      if (selectedText && (!existingNote || existingNote === "?")) {
         const patchRes = await fetch("/api/pdf/words", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: item.id, note: "?" }),
+          body: JSON.stringify({ id: item.id, note: selectedText }),
         });
         const patchData = await patchRes.json();
         if (!patchRes.ok || !patchData.ok) {
