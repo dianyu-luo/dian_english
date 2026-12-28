@@ -15,6 +15,7 @@ import {
   type PdfWordSelectInfo,
 } from "./get-selected-word";
 import { findWordAtPagePoint } from "@/lib/pdf/text-hit-test";
+import { findPdfTextMatches, type PdfFindMatch } from "@/lib/pdf/find-text";
 import { buildPdfHref, parsePdfJumpSearch } from "@/lib/pdf/jump-search";
 import { Markdown } from "@/components/markdown";
 import {
@@ -487,6 +488,10 @@ export default function PdfViewer({
     rects: PdfHighlightRect[];
   } | null>(null);
   const [pageInput, setPageInput] = useState("1");
+  const [findQuery, setFindQuery] = useState("");
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findMatches, setFindMatches] = useState<PdfFindMatch[]>([]);
+  const [findIndex, setFindIndex] = useState(-1);
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
   const [pins, setPins] = useState<PdfPin[]>([]);
   const [wordMarks, setWordMarks] = useState<PdfWordMark[]>([]);
@@ -516,7 +521,18 @@ export default function PdfViewer({
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
+  const highlightStateRef = useRef(highlight);
+  highlightStateRef.current = highlight;
+  // 当前高亮只自动居中一次；后续其他页渲染完成时不能再把视口拉回查找结果所在页
+  const centeredHighlightRef = useRef<typeof highlight>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const findGenRef = useRef(0);
+  const findHadQueryRef = useRef(false);
+  const findMatchesRef = useRef(findMatches);
+  const findIndexRef = useRef(findIndex);
+  findMatchesRef.current = findMatches;
+  findIndexRef.current = findIndex;
   const recentMenuRef = useRef<HTMLDivElement>(null);
   const selectionMenuRef = useRef<HTMLDivElement>(null);
   const wordMarkEditorRef = useRef<HTMLDivElement>(null);
@@ -655,13 +671,15 @@ export default function PdfViewer({
   }, [file, paused]);
 
   const showHighlight = useCallback(
-    (rects: PdfHighlightRect[], word: string, page: number) => {
+    (rects: PdfHighlightRect[], word: string, page: number, options?: { persist?: boolean }) => {
       const next = rects.filter((r) => r.width > 0 && r.height > 0);
       if (next.length === 0) return;
       if (highlightTimerRef.current != null) {
         window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
       }
       setHighlight({ rects: next, word, pageNumber: page });
+      if (options?.persist) return;
       highlightTimerRef.current = window.setTimeout(() => {
         setHighlight(null);
         highlightTimerRef.current = null;
@@ -1036,6 +1054,104 @@ export default function PdfViewer({
     setError(null);
   }, []);
 
+  const goToFindMatch = useCallback(
+    (match: PdfFindMatch) => {
+      const page = match.pageNumber;
+      if (page !== pageNumberRef.current) {
+        setPageNumber(page);
+        setPageInput(String(page));
+        if (viewModeRef.current === "continuous") {
+          pendingScrollPageRef.current = page;
+        } else {
+          scrollAreaRef.current?.scrollTo({ top: 0 });
+        }
+      }
+      showHighlight(match.rects, match.text, page, { persist: true });
+    },
+    [showHighlight],
+  );
+
+  const stepFindMatch = useCallback(
+    (direction: 1 | -1) => {
+      const matches = findMatchesRef.current;
+      if (matches.length === 0) return;
+      const current = findIndexRef.current;
+      let next: number;
+      if (current < 0) {
+        if (direction > 0) {
+          const start = matches.findIndex((m) => m.pageNumber >= pageNumberRef.current);
+          next = start >= 0 ? start : 0;
+        } else {
+          next = matches.length - 1;
+        }
+      } else {
+        next = (current + direction + matches.length) % matches.length;
+      }
+      setFindIndex(next);
+      goToFindMatch(matches[next]!);
+    },
+    [goToFindMatch],
+  );
+
+  useEffect(() => {
+    if (!file || paused) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "f") return;
+      e.preventDefault();
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [file, paused]);
+
+  useEffect(() => {
+    const query = findQuery.trim();
+    if (!pdfDoc || !query) {
+      findGenRef.current += 1;
+      setFindMatches([]);
+      setFindIndex(-1);
+      if (!query && findHadQueryRef.current) setHighlight(null);
+      if (!query) findHadQueryRef.current = false;
+      return;
+    }
+    findHadQueryRef.current = true;
+
+    const gen = ++findGenRef.current;
+    const ac = new AbortController();
+    const fromPage = pageNumberRef.current;
+    const timer = window.setTimeout(() => {
+      let jumped = false;
+      void findPdfTextMatches(pdfDoc, query, {
+        caseSensitive: findCaseSensitive,
+        signal: ac.signal,
+        fromPage,
+        onFirstMatch: (match) => {
+          if (gen !== findGenRef.current) return;
+          jumped = true;
+          goToFindMatch(match);
+        },
+      }).then((matches) => {
+        if (gen !== findGenRef.current) return;
+        setFindMatches(matches);
+        if (matches.length === 0) {
+          setFindIndex(-1);
+          setHighlight(null);
+          return;
+        }
+        const start = matches.findIndex((m) => m.pageNumber >= fromPage);
+        const index = start >= 0 ? start : 0;
+        setFindIndex(index);
+        if (!jumped) goToFindMatch(matches[index]!);
+      });
+    }, 220);
+
+    return () => {
+      ac.abort();
+      window.clearTimeout(timer);
+    };
+  }, [findQuery, findCaseSensitive, pdfDoc, goToFindMatch]);
+
   const jumpToPage = useCallback(() => {
     if (!file || !numPages) return;
     const n = Number.parseInt(pageInput, 10);
@@ -1156,10 +1272,17 @@ export default function PdfViewer({
   // 高亮出现且页面已是目标页时，把单词滚到视口中央（不是滚到阅读器顶部）
   useEffect(() => {
     if (!highlight || highlight.pageNumber !== pageNumber) return;
+    if (centeredHighlightRef.current === highlight) return;
 
     const timers = [
-      window.setTimeout(centerHighlight, 50),
-      window.setTimeout(centerHighlight, 280),
+      window.setTimeout(() => {
+        centeredHighlightRef.current = highlight;
+        centerHighlight();
+      }, 50),
+      window.setTimeout(() => {
+        centeredHighlightRef.current = highlight;
+        centerHighlight();
+      }, 280),
     ];
     return () => timers.forEach((id) => window.clearTimeout(id));
   }, [highlight, pageNumber, pageWidth, centerHighlight]);
@@ -1183,7 +1306,14 @@ export default function PdfViewer({
         showHighlight(pending.rects, pending.word, pending.pageNumber);
         return;
       }
-      if (highlightRef.current) {
+      const currentHighlight = highlightStateRef.current;
+      if (
+        highlightRef.current &&
+        currentHighlight &&
+        currentHighlight.pageNumber === page &&
+        centeredHighlightRef.current !== currentHighlight
+      ) {
+        centeredHighlightRef.current = currentHighlight;
         centerHighlight();
       }
     },
@@ -2470,6 +2600,64 @@ export default function PdfViewer({
         <span className="min-w-0 flex-1 truncate text-sm text-[#78716c]">
           {fileName || (booting ? "恢复最近阅读…" : "未选择文件")}
         </span>
+
+        <div className="flex items-center gap-1">
+          <label className="flex items-center gap-1 text-sm text-[#57534e]">
+            <span>查找:</span>
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findQuery}
+              disabled={!file}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  stepFindMatch(e.shiftKey ? -1 : 1);
+                }
+              }}
+              className="w-28 border border-[#d6d3d1] bg-white px-1.5 py-1 text-sm disabled:opacity-40"
+              aria-label="快速查找"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={!file || findMatches.length === 0}
+            onClick={() => stepFindMatch(-1)}
+            className="border border-[#d6d3d1] bg-white px-2 py-1.5 text-sm disabled:opacity-40"
+            aria-label="上一个匹配"
+            title="上一个"
+          >
+            &lt;
+          </button>
+          <button
+            type="button"
+            disabled={!file || findMatches.length === 0}
+            onClick={() => stepFindMatch(1)}
+            className="border border-[#d6d3d1] bg-white px-2 py-1.5 text-sm disabled:opacity-40"
+            aria-label="下一个匹配"
+            title="下一个"
+          >
+            &gt;
+          </button>
+          <button
+            type="button"
+            disabled={!file}
+            aria-pressed={findCaseSensitive}
+            onClick={() => setFindCaseSensitive((v) => !v)}
+            className={`border px-2 py-1.5 text-sm disabled:opacity-40 ${
+              findCaseSensitive
+                ? "border-[#a8a29e] bg-[#efebe4] font-medium text-[#1c1917]"
+                : "border-[#d6d3d1] bg-white text-[#57534e] hover:bg-[#f0ebe3]"
+            }`}
+            aria-label="区分大小写"
+            title="区分大小写"
+          >
+            Aa
+          </button>
+        </div>
 
         <div className="flex items-center gap-1">
           <button

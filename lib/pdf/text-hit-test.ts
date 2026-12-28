@@ -296,6 +296,32 @@ function expandWordFromItems(
   };
 }
 
+export type PdfLaidOutText = {
+  str: string;
+  rect: PdfNormRect;
+};
+
+export async function layoutPageTextItems(page: PDFPageProxy): Promise<PdfLaidOutText[]> {
+  const viewport = page.getViewport({ scale: 1 });
+  const rawDims = viewport.rawDims as {
+    pageWidth: number;
+    pageHeight: number;
+    pageX: number;
+    pageY: number;
+  };
+  const text = await loadTextContent(page);
+  return layoutItems(text, rawDims).map(({ item, rect }) => ({ str: item.str, rect }));
+}
+
+export function sliceLaidOutTextRect(
+  rect: PdfNormRect,
+  text: string,
+  start: number,
+  end: number,
+): PdfNormRect {
+  return sliceRect(rect, text, start, end);
+}
+
 function layoutItems(
   text: PdfTextContent,
   rawDims: { pageWidth: number; pageHeight: number; pageX: number; pageY: number },
