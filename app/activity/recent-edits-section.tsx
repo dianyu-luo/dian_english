@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { Pagination } from "@/components/pagination";
 import { formatRelativeTime } from "@/lib/activity/format-relative-time";
 import {
   recentEditColor,
@@ -52,6 +53,8 @@ type Props = {
   showFileName?: boolean;
   /** 未选页时最多显示条数；不传则显示全部匹配项 */
   defaultLimit?: number;
+  /** 每页条数；传入后开启分页（优先于 defaultLimit） */
+  pageSize?: number;
   /** 空状态文案：应用总览 / 单文件 */
   emptyContext?: "app" | "file";
 };
@@ -62,9 +65,15 @@ export function RecentEditsSection({
   onClearPage,
   showFileName = true,
   defaultLimit,
+  pageSize,
   emptyContext = "app",
 }: Props) {
   const [filter, setFilter] = useState<EditFilter>("all");
+  // 切换类型筛选或热力图选中页时自动回到第一页（不依赖 effect）
+  const listKey = `${filter}:${selectedPage ?? "all"}`;
+  const [pageState, setPageState] = useState({ key: listKey, page: 1 });
+  const page = pageState.key === listKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: listKey, page: next });
 
   const pageItems = useMemo(() => {
     if (selectedPage == null) return items;
@@ -88,11 +97,22 @@ export function RecentEditsSection({
       filter === "all"
         ? pageItems
         : pageItems.filter((item) => recentEditColor(item) === filter);
+    if (pageSize != null) return list;
     if (selectedPage == null && defaultLimit != null) {
       return list.slice(0, defaultLimit);
     }
     return list;
-  }, [pageItems, filter, selectedPage, defaultLimit]);
+  }, [pageItems, filter, selectedPage, defaultLimit, pageSize]);
+
+  const pageCount =
+    pageSize != null && pageSize > 0
+      ? Math.max(1, Math.ceil(filtered.length / pageSize))
+      : 1;
+  const safePage = Math.min(page, pageCount);
+  const visible = useMemo(() => {
+    if (pageSize == null || pageSize <= 0) return filtered;
+    return filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  }, [filtered, pageSize, safePage]);
 
   const title =
     selectedPage != null ? `第 ${selectedPage} 页编辑内容` : "最近编辑内容";
@@ -172,14 +192,15 @@ export function RecentEditsSection({
       ) : filtered.length === 0 ? (
         <p className="text-sm leading-6 text-[#78716c]">该类型暂无最近编辑。</p>
       ) : (
-        <div className="border-y border-[#e7e2d9]">
-          <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_10.5rem] gap-4 border-b border-[#e7e2d9] py-2 text-xs text-[#78716c] sm:grid">
-            <span>内容</span>
-            <span className="text-right">类型</span>
-            <span className="text-right">最近更新</span>
-          </div>
-          <ul className="divide-y divide-[#e7e2d9]">
-            {filtered.map((item) => {
+        <>
+          <div className="border-y border-[#e7e2d9]">
+            <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_10.5rem] gap-4 border-b border-[#e7e2d9] py-2 text-xs text-[#78716c] sm:grid">
+              <span>内容</span>
+              <span className="text-right">类型</span>
+              <span className="text-right">最近更新</span>
+            </div>
+            <ul className="divide-y divide-[#e7e2d9]">
+              {visible.map((item) => {
               const time = formatRelativeTime(item.updatedAt);
               return (
                 <li key={item.key}>
@@ -211,9 +232,19 @@ export function RecentEditsSection({
                   </Link>
                 </li>
               );
-            })}
-          </ul>
-        </div>
+              })}
+            </ul>
+          </div>
+          {pageSize != null ? (
+            <Pagination
+              page={safePage}
+              pageCount={pageCount}
+              total={filtered.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+            />
+          ) : null}
+        </>
       )}
     </section>
   );

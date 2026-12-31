@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { ActivityDetailClient } from "./detail/activity-detail-client";
 import { RecentEditsSection } from "./recent-edits-section";
+import { RecentFilesSection } from "./recent-files-section";
 import { formatDurationMs } from "@/lib/activity/format-duration";
-import { formatRelativeTime } from "@/lib/activity/format-relative-time";
 import {
   getAllDwellSessions,
   getMonthAllDwellSlices,
@@ -27,8 +26,8 @@ export default async function ActivityPage() {
   const [summary, recentFiles, recentEdits, allSessions, monthAllSessions] =
     await Promise.all([
       getActivitySummary(),
-      getRecentFiles(20),
-      getRecentEdits(100),
+      getRecentFiles(50),
+      getRecentEdits(500),
       getAllDwellSessions(),
       getMonthAllDwellSlices(year, month),
     ]);
@@ -72,68 +71,19 @@ export default async function ActivityPage() {
           initialMonth={month}
         />
 
-        <section className="mt-12 space-y-3 border-t border-[#d6d3d1] pt-8">
-          <h2 className="text-lg font-medium">最近访问文件</h2>
-          {recentFiles.length === 0 ? (
-            <p className="text-sm leading-6 text-[#78716c]">暂无最近打开的 PDF。</p>
-          ) : (
-            <div className="border-y border-[#e7e2d9]">
-              <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_10.5rem_5.5rem] gap-4 border-b border-[#e7e2d9] py-2 text-xs text-[#78716c] sm:grid">
-                <span>文件</span>
-                <span className="text-right">今日浏览</span>
-                <span className="text-right">浏览时长</span>
-                <span className="text-right">最近进度</span>
-                <span className="text-right">详细数据</span>
-              </div>
-              <ul className="divide-y divide-[#e7e2d9]">
-                {recentFiles.map((item) => {
-                  const href = `/pdf?fileName=${encodeURIComponent(item.fileName)}`;
-                  const detailHref = `/activity/detail?fileName=${encodeURIComponent(item.fileName)}`;
-                  const time = formatRelativeTime(item.updatedAt);
-                  return (
-                    <li key={item.id}>
-                      <div className="grid grid-cols-1 gap-1 py-3 hover:bg-[#f0ebe3]/70 sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_10.5rem_5.5rem] sm:items-center sm:gap-4">
-                        <Link
-                          href={href}
-                          className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-[#1c1917]"
-                        >
-                          {item.fileName}
-                        </Link>
-                        <Link
-                          href={href}
-                          className="whitespace-nowrap text-xs tabular-nums text-[#57534e] sm:text-right"
-                        >
-                          {formatDurationMs(item.todayDwellMs)}
-                        </Link>
-                        <Link
-                          href={href}
-                          className="whitespace-nowrap text-xs tabular-nums text-[#57534e] sm:text-right"
-                        >
-                          {formatDurationMs(item.dwellMs)}
-                        </Link>
-                        <Link
-                          href={href}
-                          className="whitespace-nowrap text-xs text-[#a8a29e] sm:text-right"
-                        >
-                          第 {item.pageNumber} 页
-                          {time ? ` · ${time}` : ""}
-                        </Link>
-                        <Link
-                          href={detailHref}
-                          className="whitespace-nowrap text-xs text-[#57534e] underline-offset-2 hover:underline sm:text-right"
-                        >
-                          查看
-                        </Link>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-        </section>
+        <RecentFilesSection
+          items={recentFiles.map((item) => ({
+            id: item.id,
+            fileName: item.fileName,
+            pageNumber: item.pageNumber,
+            updatedAt: item.updatedAt.toISOString(),
+            todayDwellMs: item.todayDwellMs,
+            dwellMs: item.dwellMs,
+          }))}
+        />
 
         <RecentEditsSection
+          pageSize={20}
           items={recentEdits.map((item) => ({
             ...item,
             updatedAt: item.updatedAt.toISOString(),

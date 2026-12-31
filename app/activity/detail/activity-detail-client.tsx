@@ -1210,7 +1210,7 @@ export function ActivityDetailClient({
         selectedPage={selectedPage}
         onClearPage={() => setSelectedPage(null)}
         showFileName={false}
-        defaultLimit={20}
+        pageSize={20}
         emptyContext="file"
       />
     ) : null}
