@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PdfFileLink } from "@/components/file-nav-links";
 import { SiteHeader } from "@/components/site-header";
 import { formatDurationMs } from "@/lib/activity/format-duration";
 import { formatRelativeTime } from "@/lib/activity/format-relative-time";
@@ -37,9 +38,6 @@ export default async function Home() {
   ]);
 
   const latest = recentFiles[0];
-  const continueHref = latest
-    ? `/pdf?fileName=${encodeURIComponent(latest.fileName)}`
-    : "/pdf";
   const latestRelative = latest ? formatRelativeTime(latest.updatedAt) : "";
 
   return (
@@ -64,12 +62,22 @@ export default async function Home() {
             打开 PDF，边读边问、记笔记、标重点。学习时长与进度会自动记下来，方便你随时接着读。
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
-            <Link
-              href={continueHref}
-              className="inline-flex items-center bg-[#1c1917] px-5 py-2.5 text-sm font-medium text-[#faf8f4] transition-[transform,background-color] duration-200 hover:bg-[#292524] active:scale-[0.98]"
-            >
-              {latest ? "继续阅读" : "打开 PDF"}
-            </Link>
+            {latest ? (
+              <PdfFileLink
+                fileName={latest.fileName}
+                pageNumber={latest.pageNumber}
+                className="inline-flex items-center bg-[#1c1917] px-5 py-2.5 text-sm font-medium text-[#faf8f4] transition-[transform,background-color] duration-200 hover:bg-[#292524] active:scale-[0.98]"
+              >
+                继续阅读
+              </PdfFileLink>
+            ) : (
+              <Link
+                href="/pdf"
+                className="inline-flex items-center bg-[#1c1917] px-5 py-2.5 text-sm font-medium text-[#faf8f4] transition-[transform,background-color] duration-200 hover:bg-[#292524] active:scale-[0.98]"
+              >
+                打开 PDF
+              </Link>
+            )}
             <Link
               href="/activity"
               className="inline-flex items-center border border-[#d6d3d1] bg-[#faf8f4]/80 px-5 py-2.5 text-sm font-medium text-[#1c1917] backdrop-blur-sm transition-[transform,background-color] duration-200 hover:bg-[#f0ebe3] active:scale-[0.98]"
@@ -80,12 +88,13 @@ export default async function Home() {
           {latest ? (
             <p className="text-sm text-[#78716c]">
               上次：
-              <Link
-                href={continueHref}
+              <PdfFileLink
+                fileName={latest.fileName}
+                pageNumber={latest.pageNumber}
                 className="ml-1 text-[#57534e] underline decoration-[#d6d3d1] underline-offset-2 transition-colors hover:text-[#1c1917]"
               >
                 {latest.fileName}
-              </Link>
+              </PdfFileLink>
               <span className="text-[#a8a29e]">
                 {" "}
                 · 第 {latest.pageNumber} 页
@@ -170,12 +179,12 @@ export default async function Home() {
           ) : (
             <ul className="divide-y divide-[#e7e2d9] border-y border-[#e7e2d9]">
               {recentFiles.map((item) => {
-                const href = `/pdf?fileName=${encodeURIComponent(item.fileName)}`;
                 const time = formatRelativeTime(item.updatedAt);
                 return (
                   <li key={item.id}>
-                    <Link
-                      href={href}
+                    <PdfFileLink
+                      fileName={item.fileName}
+                      pageNumber={item.pageNumber}
                       className="grid grid-cols-1 gap-1 py-3.5 transition-colors hover:bg-[#f0ebe3]/70 sm:grid-cols-[minmax(0,1fr)_7rem_8.5rem] sm:items-center sm:gap-4"
                     >
                       <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-[#1c1917]">
@@ -188,7 +197,7 @@ export default async function Home() {
                         第 {item.pageNumber} 页
                         {time ? ` · ${time}` : ""}
                       </span>
-                    </Link>
+                    </PdfFileLink>
                   </li>
                 );
               })}

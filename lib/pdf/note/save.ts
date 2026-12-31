@@ -15,14 +15,3 @@ export type NoteSaveTarget = {
   kind: NoteSaveKind;
   id: number;
 };
-
-export function parseNoteSaveTarget(
-  searchParams: URLSearchParams,
-): NoteSaveTarget | null {
-  const kind = searchParams.get("kind");
-  const id = Number(searchParams.get("id"));
-  if (!kind || !isNoteSaveKind(kind) || !Number.isFinite(id) || id < 1) {
-    return null;
-  }
-  return { kind, id };
-}

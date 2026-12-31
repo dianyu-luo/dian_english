@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { ActivityDetailLink } from "@/components/file-nav-links";
 import { usePageDwell } from "@/lib/dwell/use-page-dwell";
 import { resolveHighlightRects, type PdfWordSelectInfo } from "./get-selected-word";
 import type { PdfJumpRequest } from "./pdf-viewer";
@@ -352,12 +353,12 @@ export default function PdfPageClient({
               </Link>
             ) : null}
             {recent ? (
-              <Link
-                href={`/activity/detail?fileName=${encodeURIComponent(recent.fileName)}`}
+              <ActivityDetailLink
+                fileName={recent.fileName}
                 className="text-sm text-[#78716c] hover:text-[#1c1917]"
               >
                 浏览数据
-              </Link>
+              </ActivityDetailLink>
             ) : (
               <span className="text-sm text-[#a8a29e]" title="打开 PDF 后可查看">
                 浏览数据

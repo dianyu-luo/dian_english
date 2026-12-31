@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import {
+  ActivityDetailLink,
+  PdfFileLink,
+} from "@/components/file-nav-links";
 import { Pagination } from "@/components/pagination";
 import { formatDurationMs } from "@/lib/activity/format-duration";
 import { formatRelativeTime } from "@/lib/activity/format-relative-time";
@@ -43,43 +46,45 @@ export function RecentFilesSection({ items }: { items: RecentFileListItem[] }) {
             </div>
             <ul className="divide-y divide-[#e7e2d9]">
               {visible.map((item) => {
-                const href = `/pdf?fileName=${encodeURIComponent(item.fileName)}`;
-                const detailHref = `/activity/detail?fileName=${encodeURIComponent(item.fileName)}`;
                 const time = formatRelativeTime(item.updatedAt);
                 return (
                   <li key={item.id}>
                     <div className="grid grid-cols-1 gap-1 py-3 hover:bg-[#f0ebe3]/70 sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_10.5rem_5.5rem] sm:items-center sm:gap-4">
-                      <Link
-                        href={href}
+                      <PdfFileLink
+                        fileName={item.fileName}
+                        pageNumber={item.pageNumber}
                         className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-[#1c1917]"
                       >
                         {item.fileName}
-                      </Link>
-                      <Link
-                        href={href}
+                      </PdfFileLink>
+                      <PdfFileLink
+                        fileName={item.fileName}
+                        pageNumber={item.pageNumber}
                         className="whitespace-nowrap text-xs tabular-nums text-[#57534e] sm:text-right"
                       >
                         {formatDurationMs(item.todayDwellMs)}
-                      </Link>
-                      <Link
-                        href={href}
+                      </PdfFileLink>
+                      <PdfFileLink
+                        fileName={item.fileName}
+                        pageNumber={item.pageNumber}
                         className="whitespace-nowrap text-xs tabular-nums text-[#57534e] sm:text-right"
                       >
                         {formatDurationMs(item.dwellMs)}
-                      </Link>
-                      <Link
-                        href={href}
+                      </PdfFileLink>
+                      <PdfFileLink
+                        fileName={item.fileName}
+                        pageNumber={item.pageNumber}
                         className="whitespace-nowrap text-xs text-[#a8a29e] sm:text-right"
                       >
                         第 {item.pageNumber} 页
                         {time ? ` · ${time}` : ""}
-                      </Link>
-                      <Link
-                        href={detailHref}
+                      </PdfFileLink>
+                      <ActivityDetailLink
+                        fileName={item.fileName}
                         className="whitespace-nowrap text-xs text-[#57534e] underline-offset-2 hover:underline sm:text-right"
                       >
                         查看
-                      </Link>
+                      </ActivityDetailLink>
                     </div>
                   </li>
                 );

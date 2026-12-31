@@ -20,6 +20,7 @@ import {
   type DwellSliceWithPage,
 } from "@/lib/activity/aggregate-dwell";
 import { formatDurationMs } from "@/lib/activity/format-duration";
+import { requestPdfJump } from "@/lib/pdf/jump-state";
 import type { PageMarksMap } from "@/lib/activity/page-marks-types";
 import {
   RecentEditsSection,
@@ -412,7 +413,8 @@ function PageReadingHeatmap({
       if (!res.ok || !data.ok) {
         throw new Error(data.error ?? "更新阅读进度失败");
       }
-      router.push(`/pdf?fileName=${encodeURIComponent(fileName)}`);
+      requestPdfJump({ fileName, pageNumber: page });
+      router.push("/pdf");
     } catch {
       setOpeningPage(false);
     }

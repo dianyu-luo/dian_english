@@ -1,22 +1,34 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { useSyncExternalStore } from "react";
 import { NoteEditor } from "@/components/note";
-import { parseNoteSaveTarget, persistNoteMarkdown } from "@/lib/pdf/note";
+import {
+  getPdfNoteNavigation,
+  subscribePdfNote,
+} from "@/lib/pdf/note-state";
+import { isNoteSaveKind, persistNoteMarkdown } from "@/lib/pdf/note";
 
-function NoteContent() {
-  const searchParams = useSearchParams();
-  const word = (searchParams.get("word") ?? "").trim();
-  const body = searchParams.get("body") ?? "";
-  const target = parseNoteSaveTarget(searchParams);
+export default function PdfNotePage() {
+  const note = useSyncExternalStore(
+    subscribePdfNote,
+    getPdfNoteNavigation,
+    () => null,
+  );
+  const word = (note?.word ?? "").trim();
+  const body = note?.body ?? "";
+  const kind = note?.kind;
+  const id = note?.id;
+  const target =
+    kind && isNoteSaveKind(kind) && typeof id === "number" && Number.isFinite(id) && id >= 1
+      ? { kind, id: Math.floor(id) }
+      : null;
   const initialValue = target
     ? body
     : [word ? `# ${word}` : "", body].filter(Boolean).join("\n\n");
 
   return (
     <NoteEditor
-      key={searchParams.toString()}
+      key={note?.nonce ?? "empty"}
       initialValue={initialValue}
       closeHref="/pdf"
       onSave={
@@ -25,19 +37,5 @@ function NoteContent() {
           : undefined
       }
     />
-  );
-}
-
-export default function PdfNotePage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex h-full items-center justify-center text-sm text-[#78716c]">
-          加载中…
-        </div>
-      }
-    >
-      <NoteContent />
-    </Suspense>
   );
 }

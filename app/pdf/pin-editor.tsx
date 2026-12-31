@@ -13,7 +13,6 @@ import {
   PIN_KINDS,
   PINS_API,
   TODO_KINDS,
-  buildNoteHref,
   isTodoKind,
   pinEditorTheme,
   pinKindLabel,
@@ -22,6 +21,7 @@ import {
   type PinKind,
   type TodoKind,
 } from "@/lib/pdf/note";
+import { requestPdfNote } from "@/lib/pdf/note-state";
 
 export {
   PIN_KINDS,
@@ -191,7 +191,7 @@ export function usePinEditor({
 
   const openPinMarkdownEditor = useCallback(
     (kind: PinKind, pin: PdfPin, body?: string) => {
-      const href = buildNoteHref({
+      requestPdfNote({
         kind,
         id: pin.id,
         word: pinKindLabel(kind),
@@ -199,7 +199,7 @@ export function usePinEditor({
       });
       closePinEditor();
       onBeforeOpenMarkdown?.();
-      router.push(href);
+      router.push("/pdf/note");
     },
     [closePinEditor, onBeforeOpenMarkdown, router],
   );

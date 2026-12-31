@@ -24,7 +24,6 @@ import {
 import { Markdown } from "@/components/markdown";
 import {
   PIN_KIND_META,
-  buildNoteHref,
   isPinKind,
   isTodoKind,
   pinKindLabel,
@@ -32,6 +31,7 @@ import {
   type PinKind,
   type TodoKind,
 } from "@/lib/pdf/note";
+import { requestPdfNote } from "@/lib/pdf/note-state";
 import { PdfOutlinePanel } from "./pdf-outline-panel";
 import {
   PINS_API,
@@ -706,19 +706,9 @@ export default function PdfViewer({
 
     (async () => {
       try {
-        const wanted =
-          new URLSearchParams(window.location.search).get("fileName")?.trim() ||
-          null;
-        const res = await fetch(
-          wanted
-            ? `/api/pdf/recent?fileName=${encodeURIComponent(wanted)}`
-            : "/api/pdf/recent",
-        );
+        const res = await fetch("/api/pdf/recent");
         const data = await res.json();
         if (!res.ok || !data.ok || !data.item || cancelled) {
-          if (wanted && !cancelled) {
-            setError(`找不到文件「${wanted}」，请先重新打开该 PDF`);
-          }
           onRecentChangeRef.current?.(null);
           return;
         }
@@ -1022,7 +1012,7 @@ export default function PdfViewer({
   const openRecentItem = useCallback(
     (item: RecentItem) => {
       setRecentMenuOpen(false);
-      router.replace(`/pdf?fileName=${encodeURIComponent(item.fileName)}`);
+      router.replace("/pdf");
       if (item.fileName === fileNameRef.current && file) {
         setPageNumber((p) => {
           if (p !== item.pageNumber) skipPersistRef.current = true;
@@ -1567,9 +1557,7 @@ export default function PdfViewer({
 
     (async () => {
       try {
-        const wanted =
-          new URLSearchParams(window.location.search).get("fileName")?.trim() ||
-          fileNameRef.current;
+        const wanted = fileNameRef.current;
         if (!wanted) return;
 
         const item = await fetchRecentByFileName(wanted);
@@ -3344,14 +3332,14 @@ export default function PdfViewer({
                         <button
                           type="button"
                           onClick={() => {
-                            const href = buildNoteHref({
+                            requestPdfNote({
                               kind: "word",
                               id: activeWordMarkItem.id,
                               word: activeWordMarkItem.word,
                               body: wordMarkDraft,
                             });
                             closeWordMarkEditor();
-                            router.push(href);
+                            router.push("/pdf/note");
                           }}
                           title="在 Markdown 编辑器中打开"
                           className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-[#78716c] transition-colors hover:bg-[#efebe4] hover:text-[#1c1917]"
