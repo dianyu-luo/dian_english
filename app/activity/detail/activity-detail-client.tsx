@@ -963,6 +963,7 @@ export function ActivityDetailClient({
 
   async function selectMonth(nextMonth: number) {
     setTimeFilterActive(true);
+    setRangeMode("month");
     setMonth(nextMonth);
     setSelectedHour(null);
     setSelectedDay(new Date(year, nextMonth - 1, Math.min(selectedDay.getDate(), 28)));
@@ -971,6 +972,7 @@ export function ActivityDetailClient({
 
   async function selectYear(nextYear: number) {
     setTimeFilterActive(true);
+    setRangeMode("year");
     setYear(nextYear);
     setSelectedHour(null);
     setSelectedDay(
