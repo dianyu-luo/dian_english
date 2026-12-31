@@ -26,8 +26,12 @@ import {
   RecentEditsSection,
   type RecentEditListItem,
 } from "../recent-edits-section";
+import {
+  RecentFilesSection,
+  type RecentFileListItem,
+} from "../recent-files-section";
 
-export type { RecentEditListItem };
+export type { RecentEditListItem, RecentFileListItem };
 
 export type ActivityDetailClientProps = {
   /** 指定文件时显示占比；省略则为全部应用总览 */
@@ -41,8 +45,10 @@ export type ActivityDetailClientProps = {
   recentPage?: number;
   /** 各页笔记 / 标注数量 */
   pageMarks?: PageMarksMap;
-  /** 本文件最近编辑（单击格子可按页筛选） */
+  /** 最近编辑（总览页传入；单文件详情按文件传入） */
   recentEdits?: RecentEditListItem[];
+  /** 最近访问文件（仅总览页传入） */
+  recentFiles?: RecentFileListItem[];
   initialYear: number;
   initialMonth: number;
 };
@@ -741,6 +747,7 @@ export function ActivityDetailClient({
   recentPage = 0,
   pageMarks,
   recentEdits = [],
+  recentFiles = [],
   initialYear,
   initialMonth,
 }: ActivityDetailClientProps) {
@@ -757,6 +764,8 @@ export function ActivityDetailClient({
   const [selectedPage, setSelectedPage] = useState<number | null>(null);
   /** 按天视图下选中的小时（0–23）；再次点击取消 */
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
+  /** 是否已按上方时间选择筛选最近编辑；默认 false 显示全部 */
+  const [timeFilterActive, setTimeFilterActive] = useState(false);
   const isFileScope = Boolean(fileName?.trim());
 
   useEffect(() => {
@@ -953,6 +962,7 @@ export function ActivityDetailClient({
   }
 
   async function selectMonth(nextMonth: number) {
+    setTimeFilterActive(true);
     setMonth(nextMonth);
     setSelectedHour(null);
     setSelectedDay(new Date(year, nextMonth - 1, Math.min(selectedDay.getDate(), 28)));
@@ -960,6 +970,7 @@ export function ActivityDetailClient({
   }
 
   async function selectYear(nextYear: number) {
+    setTimeFilterActive(true);
     setYear(nextYear);
     setSelectedHour(null);
     setSelectedDay(
@@ -969,6 +980,7 @@ export function ActivityDetailClient({
   }
 
   function onSelectChartBar(index: number) {
+    setTimeFilterActive(true);
     if (rangeMode === "day") {
       setSelectedHour((prev) => (prev === index ? null : index));
       return;
@@ -1022,6 +1034,7 @@ export function ActivityDetailClient({
                     key={tab.id}
                     type="button"
                     onClick={() => {
+                      setTimeFilterActive(true);
                       setRangeMode(tab.id);
                       setSelectedHour(null);
                     }}
@@ -1059,6 +1072,7 @@ export function ActivityDetailClient({
               onChange={(e) => {
                 const v = e.target.value;
                 if (!v) return;
+                setTimeFilterActive(true);
                 const [y, m, d] = v.split("-").map(Number);
                 const next = new Date(y, m - 1, d);
                 setSelectedDay(next);
@@ -1144,6 +1158,7 @@ export function ActivityDetailClient({
             dailyMs={monthDaily}
             selectedDay={selectedDay}
             onSelectDay={(d) => {
+              setTimeFilterActive(true);
               setSelectedDay(d);
               setSelectedHour(null);
               setRangeMode("day");
@@ -1211,9 +1226,25 @@ export function ActivityDetailClient({
         onClearPage={() => setSelectedPage(null)}
         showFileName={false}
         pageSize={20}
+        rangeStartMs={timeFilterActive ? pageHeatRange.startMs : undefined}
+        rangeEndMs={timeFilterActive ? pageHeatRange.endMs : undefined}
+        rangeLabel={timeFilterActive ? pageHeatRange.label : undefined}
+        onClearRange={() => setTimeFilterActive(false)}
         emptyContext="file"
       />
-    ) : null}
+    ) : (
+      <>
+        <RecentFilesSection items={recentFiles} />
+        <RecentEditsSection
+          items={recentEdits}
+          pageSize={20}
+          rangeStartMs={timeFilterActive ? pageHeatRange.startMs : undefined}
+          rangeEndMs={timeFilterActive ? pageHeatRange.endMs : undefined}
+          rangeLabel={timeFilterActive ? pageHeatRange.label : undefined}
+          onClearRange={() => setTimeFilterActive(false)}
+        />
+      </>
+    )}
     </>
   );
 }

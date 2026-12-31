@@ -55,6 +55,13 @@ type Props = {
   defaultLimit?: number;
   /** 每页条数；传入后开启分页（优先于 defaultLimit） */
   pageSize?: number;
+  /** 时间范围（毫秒，左闭右开）；不传则不按时间筛选 */
+  rangeStartMs?: number;
+  rangeEndMs?: number;
+  /** 当前时间范围文案，用于标题下方提示 */
+  rangeLabel?: string;
+  /** 清除时间范围与页码筛选，恢复显示全部最近编辑 */
+  onClearRange?: () => void;
   /** 空状态文案：应用总览 / 单文件 */
   emptyContext?: "app" | "file";
 };
@@ -66,19 +73,32 @@ export function RecentEditsSection({
   showFileName = true,
   defaultLimit,
   pageSize,
+  rangeStartMs,
+  rangeEndMs,
+  rangeLabel,
+  onClearRange,
   emptyContext = "app",
 }: Props) {
   const [filter, setFilter] = useState<EditFilter>("all");
-  // 切换类型筛选或热力图选中页时自动回到第一页（不依赖 effect）
-  const listKey = `${filter}:${selectedPage ?? "all"}`;
+  const hasRangeFilter = rangeStartMs != null && rangeEndMs != null;
+  // 切换类型筛选、热力图选中页或时间范围时自动回到第一页（不依赖 effect）
+  const listKey = `${filter}:${selectedPage ?? "all"}:${rangeStartMs ?? ""}:${rangeEndMs ?? ""}`;
   const [pageState, setPageState] = useState({ key: listKey, page: 1 });
   const page = pageState.key === listKey ? pageState.page : 1;
   const setPage = (next: number) => setPageState({ key: listKey, page: next });
 
+  const rangedItems = useMemo(() => {
+    if (rangeStartMs == null || rangeEndMs == null) return items;
+    return items.filter((item) => {
+      const t = new Date(item.updatedAt).getTime();
+      return Number.isFinite(t) && t >= rangeStartMs && t < rangeEndMs;
+    });
+  }, [items, rangeStartMs, rangeEndMs]);
+
   const pageItems = useMemo(() => {
-    if (selectedPage == null) return items;
-    return items.filter((item) => item.pageNumber === selectedPage);
-  }, [items, selectedPage]);
+    if (selectedPage == null) return rangedItems;
+    return rangedItems.filter((item) => item.pageNumber === selectedPage);
+  }, [rangedItems, selectedPage]);
 
   const counts = useMemo(() => {
     const map = {
@@ -135,16 +155,25 @@ export function RecentEditsSection({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-medium">{title}</h2>
+          {hasRangeFilter && rangeLabel ? (
+            <p className="mt-1 text-sm text-[#78716c]">
+              时间范围：{rangeLabel}
+            </p>
+          ) : null}
           {selectedPage != null ? (
             <p className="mt-1 text-sm text-[#78716c]">
               来自上方热力图选中的页
             </p>
           ) : null}
         </div>
-        {selectedPage != null && onClearPage ? (
+        {(selectedPage != null || hasRangeFilter) &&
+        (onClearPage || onClearRange) ? (
           <button
             type="button"
-            onClick={onClearPage}
+            onClick={() => {
+              onClearPage?.();
+              onClearRange?.();
+            }}
             className="rounded-lg border border-[#e4e4e7] bg-[#fafafa] px-3 py-1.5 text-sm text-[#3f3f46] hover:bg-[#f4f4f5]"
           >
             显示全部最近编辑
@@ -183,11 +212,17 @@ export function RecentEditsSection({
 
       {pageItems.length === 0 ? (
         <p className="text-sm leading-6 text-[#78716c]">
-          {selectedPage != null
-            ? "本页暂无笔记、标记或批注。"
-            : emptyContext === "file"
-              ? "本文件暂无笔记、标记或批注。"
-              : "暂无最近编辑。"}
+          {hasRangeFilter && rangedItems.length === 0
+            ? emptyContext === "file"
+              ? "该时间范围内暂无笔记、标记或批注。"
+              : "该时间范围内暂无最近编辑。"
+            : selectedPage != null
+              ? hasRangeFilter
+                ? "本页在该时间范围内暂无笔记、标记或批注。"
+                : "本页暂无笔记、标记或批注。"
+              : emptyContext === "file"
+                ? "本文件暂无笔记、标记或批注。"
+                : "暂无最近编辑。"}
         </p>
       ) : filtered.length === 0 ? (
         <p className="text-sm leading-6 text-[#78716c]">该类型暂无最近编辑。</p>

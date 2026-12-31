@@ -1,7 +1,5 @@
 import { SiteHeader } from "@/components/site-header";
 import { ActivityDetailClient } from "./detail/activity-detail-client";
-import { RecentEditsSection } from "./recent-edits-section";
-import { RecentFilesSection } from "./recent-files-section";
 import { formatDurationMs } from "@/lib/activity/format-duration";
 import {
   getAllDwellSessions,
@@ -67,12 +65,7 @@ export default async function ActivityPage() {
         <ActivityDetailClient
           fileSessions={fileSessions}
           monthAllSessions={monthAllSessions}
-          initialYear={year}
-          initialMonth={month}
-        />
-
-        <RecentFilesSection
-          items={recentFiles.map((item) => ({
+          recentFiles={recentFiles.map((item) => ({
             id: item.id,
             fileName: item.fileName,
             pageNumber: item.pageNumber,
@@ -80,14 +73,12 @@ export default async function ActivityPage() {
             todayDwellMs: item.todayDwellMs,
             dwellMs: item.dwellMs,
           }))}
-        />
-
-        <RecentEditsSection
-          pageSize={20}
-          items={recentEdits.map((item) => ({
+          recentEdits={recentEdits.map((item) => ({
             ...item,
             updatedAt: item.updatedAt.toISOString(),
           }))}
+          initialYear={year}
+          initialMonth={month}
         />
       </main>
     </div>
