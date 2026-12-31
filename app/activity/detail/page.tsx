@@ -8,7 +8,6 @@ import {
 } from "@/lib/activity/file-dwell";
 import { getFilePageMarks } from "@/lib/activity/page-marks";
 import { getRecentEdits } from "@/lib/activity/recent-edits";
-import { buildPdfHref } from "@/lib/pdf/jump-search";
 
 export const metadata = {
   title: "详细数据",
@@ -39,7 +38,9 @@ export default async function ActivityDetailPage({
         ])
       : [[], [], [], { totalPages: 0, recentPage: 0 }, {}];
 
-  const continueHref = fileName ? buildPdfHref({ fileName }) : null;
+  const continueHref = fileName
+    ? `/pdf?fileName=${encodeURIComponent(fileName)}`
+    : null;
 
   return (
     <div className="min-h-screen bg-[#f6f4ef] text-[#1c1917]">
@@ -97,7 +98,7 @@ export default async function ActivityDetailPage({
               fileName: item.fileName,
               pageNumber: item.pageNumber,
               updatedAt: item.updatedAt.toISOString(),
-              href: item.href,
+              jump: item.jump,
             }))}
             initialYear={year}
             initialMonth={month}

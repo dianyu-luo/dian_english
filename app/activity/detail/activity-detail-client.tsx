@@ -21,7 +21,6 @@ import {
 } from "@/lib/activity/aggregate-dwell";
 import { formatDurationMs } from "@/lib/activity/format-duration";
 import type { PageMarksMap } from "@/lib/activity/page-marks-types";
-import { buildPdfHref } from "@/lib/pdf/jump-search";
 import {
   RecentEditsSection,
   type RecentEditListItem,
@@ -413,7 +412,7 @@ function PageReadingHeatmap({
       if (!res.ok || !data.ok) {
         throw new Error(data.error ?? "更新阅读进度失败");
       }
-      router.push(buildPdfHref({ fileName }));
+      router.push(`/pdf?fileName=${encodeURIComponent(fileName)}`);
     } catch {
       setOpeningPage(false);
     }

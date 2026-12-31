@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Pagination } from "@/components/pagination";
 import { formatRelativeTime } from "@/lib/activity/format-relative-time";
 import {
@@ -9,6 +9,7 @@ import {
   type RecentEditColor,
   type RecentEditKind,
 } from "@/lib/activity/recent-edit";
+import { requestPdfJump, type PdfJumpTarget } from "@/lib/pdf/jump-state";
 import {
   PIN_KINDS,
   pinKindLabel,
@@ -26,7 +27,8 @@ export type RecentEditListItem = {
   fileName: string;
   pageNumber: number;
   updatedAt: string;
-  href: string;
+  /** 客户端跳转定位信息 */
+  jump: PdfJumpTarget;
 };
 
 const RECENT_EDIT_BADGE: Record<RecentEditColor, string> = {
@@ -79,6 +81,7 @@ export function RecentEditsSection({
   onClearRange,
   emptyContext = "app",
 }: Props) {
+  const router = useRouter();
   const [filter, setFilter] = useState<EditFilter>("all");
   const hasRangeFilter = rangeStartMs != null && rangeEndMs != null;
   // 切换类型筛选、热力图选中页或时间范围时自动回到第一页（不依赖 effect）
@@ -239,9 +242,13 @@ export function RecentEditsSection({
               const time = formatRelativeTime(item.updatedAt);
               return (
                 <li key={item.key}>
-                  <Link
-                    href={item.href}
-                    className="grid grid-cols-1 gap-1 py-3 hover:bg-[#f0ebe3]/70 sm:grid-cols-[minmax(0,1fr)_7.5rem_10.5rem] sm:items-center sm:gap-4"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      requestPdfJump(item.jump);
+                      router.push("/pdf");
+                    }}
+                    className="grid w-full cursor-pointer grid-cols-1 gap-1 py-3 text-left hover:bg-[#f0ebe3]/70 sm:grid-cols-[minmax(0,1fr)_7.5rem_10.5rem] sm:items-center sm:gap-4"
                   >
                     <span className="min-w-0">
                       <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-[#1c1917]">
@@ -264,7 +271,7 @@ export function RecentEditsSection({
                       第 {item.pageNumber} 页
                       {time ? ` · ${time}` : ""}
                     </span>
-                  </Link>
+                  </button>
                 </li>
               );
               })}

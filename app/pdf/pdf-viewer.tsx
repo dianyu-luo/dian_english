@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Document, Page, pdfjs } from "react-pdf";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
@@ -16,7 +16,11 @@ import {
 } from "./get-selected-word";
 import { findWordAtPagePoint } from "@/lib/pdf/text-hit-test";
 import { findPdfTextMatches, type PdfFindMatch } from "@/lib/pdf/find-text";
-import { buildPdfHref, parsePdfJumpSearch } from "@/lib/pdf/jump-search";
+import {
+  clearPdfJump,
+  getPdfJumpRequest,
+  subscribePdfJump,
+} from "@/lib/pdf/jump-state";
 import { Markdown } from "@/components/markdown";
 import {
   PIN_KIND_META,
@@ -468,6 +472,11 @@ export default function PdfViewer({
   paused = false,
 }: PdfViewerProps) {
   const router = useRouter();
+  const externalJump = useSyncExternalStore(
+    subscribePdfJump,
+    getPdfJumpRequest,
+    () => null,
+  );
   const [file, setFile] = useState<PdfSource>(null);
   const [fileName, setFileName] = useState("");
   const [numPages, setNumPages] = useState(0);
@@ -572,6 +581,7 @@ export default function PdfViewer({
     pageNumber: number;
     rects: PdfHighlightRect[];
   } | null>(null);
+  const skipResumeReloadRef = useRef(false);
   const skipPersistRef = useRef(true);
   const highlightTimerRef = useRef<number | null>(null);
   const viewModeRef = useRef(viewMode);
@@ -595,12 +605,13 @@ export default function PdfViewer({
 
   const centerHighlight = useCallback(() => {
     const el = highlightRef.current;
-    if (!el) return;
+    if (!el) return false;
     el.scrollIntoView({
       behavior: "smooth",
       block: "center",
       inline: "center",
     });
+    return true;
   }, []);
 
   useEffect(() => {
@@ -688,14 +699,16 @@ export default function PdfViewer({
     [],
   );
 
-  // 进入页面：恢复最近阅读；支持 ?fileName= 打开指定文件；?page&word&hl= 跳转并高亮单词
+  // 进入页面：恢复最近阅读；支持 ?fileName= 打开指定文件
   useEffect(() => {
+    if (getPdfJumpRequest()) return;
     let cancelled = false;
 
     (async () => {
       try {
-        const jump = parsePdfJumpSearch(window.location.search);
-        const wanted = jump.fileName;
+        const wanted =
+          new URLSearchParams(window.location.search).get("fileName")?.trim() ||
+          null;
         const res = await fetch(
           wanted
             ? `/api/pdf/recent?fileName=${encodeURIComponent(wanted)}`
@@ -711,15 +724,8 @@ export default function PdfViewer({
         }
 
         const item = data.item as RecentItem;
-        const targetPage = jump.pageNumber ?? item.pageNumber;
+        const targetPage = item.pageNumber;
         restorePageRef.current = targetPage;
-        if (jump.rects.length > 0) {
-          pendingJumpRef.current = {
-            word: jump.word ?? "",
-            pageNumber: targetPage,
-            rects: jump.rects,
-          };
-        }
         skipPersistRef.current = true;
         setFile(item.url);
         setFileName(item.fileName);
@@ -818,6 +824,80 @@ export default function PdfViewer({
       cancelled = true;
     };
   }, [jumpRequest, showHighlight]);
+
+  // 最近编辑等页面通过客户端导航状态发起 PDF 定位（不使用 URL 查询参数）
+  useEffect(() => {
+    if (!externalJump) return;
+    const request = externalJump;
+    let cancelled = false;
+    skipResumeReloadRef.current = true;
+
+    (async () => {
+      try {
+        const sameFile =
+          Boolean(file) && request.fileName === fileNameRef.current;
+        if (!sameFile) {
+          const item = await fetchRecentByFileName(request.fileName);
+          if (cancelled) return;
+          if (!item) {
+            setError(`找不到文件「${request.fileName}」，请先重新打开该 PDF`);
+            return;
+          }
+          restorePageRef.current = request.pageNumber;
+          skipPersistRef.current = true;
+          setFile(item.url);
+          setFileName(item.fileName);
+          setPageNumber(request.pageNumber);
+          setNumPages(0);
+          setScale(clampScale(item.scale ?? 1));
+          setError(null);
+          onRecentChangeRef.current?.({
+            ...item,
+            pageNumber: request.pageNumber,
+          });
+        } else {
+          skipPersistRef.current = true;
+          setPageNumber(request.pageNumber);
+          if (viewModeRef.current === "continuous") {
+            pendingScrollPageRef.current = request.pageNumber;
+          }
+          setError(null);
+          onRecentChangeRef.current?.({
+            fileName: fileNameRef.current,
+            pageNumber: request.pageNumber,
+            scale: clampScale(scale),
+            url: typeof file === "string" ? file : "",
+          });
+        }
+
+        const rects = request.rects ?? [];
+        if (rects.length > 0) {
+          if (sameFile && pageNumberRef.current === request.pageNumber) {
+            showHighlight(rects, request.word ?? "", request.pageNumber, {
+              persist: true,
+            });
+          } else {
+            pendingJumpRef.current = {
+              word: request.word ?? "",
+              pageNumber: request.pageNumber,
+              rects,
+            };
+          }
+        }
+      } catch {
+        if (!cancelled) setError("跳转失败");
+      } finally {
+        if (!cancelled) {
+          setBooting(false);
+          clearPdfJump(request.nonce);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [externalJump, file, scale, showHighlight]);
 
   const processWordSelectInfo = useCallback((info: PdfWordSelectInfo, e: globalThis.MouseEvent) => {
     onWordSelectRef.current?.(info);
@@ -942,9 +1022,7 @@ export default function PdfViewer({
   const openRecentItem = useCallback(
     (item: RecentItem) => {
       setRecentMenuOpen(false);
-      router.replace(
-        buildPdfHref({ fileName: item.fileName }),
-      );
+      router.replace(`/pdf?fileName=${encodeURIComponent(item.fileName)}`);
       if (item.fileName === fileNameRef.current && file) {
         setPageNumber((p) => {
           if (p !== item.pageNumber) skipPersistRef.current = true;
@@ -1271,21 +1349,20 @@ export default function PdfViewer({
 
   // 高亮出现且页面已是目标页时，把单词滚到视口中央（不是滚到阅读器顶部）
   useEffect(() => {
+    if (paused) return;
     if (!highlight || highlight.pageNumber !== pageNumber) return;
     if (centeredHighlightRef.current === highlight) return;
 
+    const tryCenter = () => {
+      if (centerHighlight()) centeredHighlightRef.current = highlight;
+    };
     const timers = [
-      window.setTimeout(() => {
-        centeredHighlightRef.current = highlight;
-        centerHighlight();
-      }, 50),
-      window.setTimeout(() => {
-        centeredHighlightRef.current = highlight;
-        centerHighlight();
-      }, 280),
+      window.setTimeout(tryCenter, 50),
+      window.setTimeout(tryCenter, 280),
+      window.setTimeout(tryCenter, 650),
     ];
     return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [highlight, pageNumber, pageWidth, centerHighlight]);
+  }, [highlight, pageNumber, pageWidth, centerHighlight, paused]);
 
   const onPageLoadSuccess = useCallback(
     (page: PDFPageProxy & { originalWidth: number; originalHeight: number }) => {
@@ -1303,21 +1380,24 @@ export default function PdfViewer({
       const pending = pendingJumpRef.current;
       if (pending && pending.pageNumber === page) {
         pendingJumpRef.current = null;
-        showHighlight(pending.rects, pending.word, pending.pageNumber);
+        pendingScrollPageRef.current = null;
+        showHighlight(pending.rects, pending.word, pending.pageNumber, {
+          persist: true,
+        });
         return;
       }
       const currentHighlight = highlightStateRef.current;
       if (
+        !paused &&
         highlightRef.current &&
         currentHighlight &&
         currentHighlight.pageNumber === page &&
         centeredHighlightRef.current !== currentHighlight
       ) {
-        centeredHighlightRef.current = currentHighlight;
-        centerHighlight();
+        if (centerHighlight()) centeredHighlightRef.current = currentHighlight;
       }
     },
-    [centerHighlight, showHighlight],
+    [centerHighlight, showHighlight, paused],
   );
 
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), []);
@@ -1474,14 +1554,22 @@ export default function PdfViewer({
   useEffect(() => {
     const wasPaused = pausedRef.current;
     pausedRef.current = paused;
-    if (!wasPaused || paused) return;
+    if (!wasPaused || paused) {
+      if (!paused) skipResumeReloadRef.current = false;
+      return;
+    }
+    if (skipResumeReloadRef.current) {
+      skipResumeReloadRef.current = false;
+      return;
+    }
 
     let cancelled = false;
 
     (async () => {
       try {
-        const jump = parsePdfJumpSearch(window.location.search);
-        const wanted = jump.fileName?.trim() || fileNameRef.current;
+        const wanted =
+          new URLSearchParams(window.location.search).get("fileName")?.trim() ||
+          fileNameRef.current;
         if (!wanted) return;
 
         const item = await fetchRecentByFileName(wanted);
@@ -1496,10 +1584,9 @@ export default function PdfViewer({
         }
 
         const targetPage =
-          jump.pageNumber ??
-          (Number.isFinite(item.pageNumber) && item.pageNumber >= 1
+          Number.isFinite(item.pageNumber) && item.pageNumber >= 1
             ? Math.floor(item.pageNumber)
-            : 1);
+            : 1;
 
         skipPersistRef.current = true;
 
@@ -2894,12 +2981,14 @@ export default function PdfViewer({
                 <div
                   ref={scrollAreaRef}
                   className={`overflow-auto py-4 ${
-                    viewMode === "continuous" ? "px-4" : "flex justify-center px-12"
+                    viewMode === "continuous" ? "px-4" : "px-12"
                   } ${fillHeight ? "h-full" : ""}`}
                 >
                   <div
                     className={
-                      viewMode === "continuous" ? "flex flex-col items-center" : undefined
+                      viewMode === "continuous"
+                        ? "flex min-w-fit flex-col items-center"
+                        : undefined
                     }
                   >
               {(viewMode === "continuous" && numPages > 0
@@ -2924,7 +3013,9 @@ export default function PdfViewer({
                   key={sheetPage}
                   data-pdf-page-slot={sheetPage}
                   className={
-                    viewMode === "continuous" ? "mb-3 flex justify-center last:mb-0" : undefined
+                    viewMode === "continuous"
+                      ? "mb-3 flex min-w-fit justify-center last:mb-0"
+                      : "mx-auto w-fit"
                   }
                   style={
                     viewMode === "continuous" && !mounted

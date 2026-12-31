@@ -4,7 +4,7 @@ import {
   pinKindLabelOrFallback,
   type PinKind,
 } from "../pdf/note";
-import { buildPdfHref } from "../pdf/jump-search";
+import type { PdfJumpTarget } from "../pdf/jump-state";
 
 export type RecentEditKind = "note" | "mark" | "annotation";
 
@@ -18,7 +18,8 @@ export type RecentEditItem = {
   fileName: string;
   pageNumber: number;
   updatedAt: Date;
-  href: string;
+  /** 客户端跳转所需的定位信息（不写入 URL） */
+  jump: PdfJumpTarget;
 };
 
 export type RecentEditColor = "word" | PinKind | "annotation";
@@ -57,6 +58,10 @@ export type AnnotationEditRow = {
   fileName: string;
   type: string;
   pageNumber: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
   updatedAt: Date | number | string;
 };
 
@@ -140,12 +145,12 @@ export function fromWordMark(row: WordMarkEditRow): RecentEditItem {
     fileName: row.fileName,
     pageNumber: row.pageNumber,
     updatedAt: toDate(row.updatedAt),
-    href: buildPdfHref({
+    jump: {
       fileName: row.fileName,
       pageNumber: row.pageNumber,
       word: row.word.trim() || undefined,
       rects,
-    }),
+    },
   };
 }
 
@@ -163,16 +168,39 @@ export function fromPin(row: PinEditRow): RecentEditItem | null {
     fileName: row.fileName,
     pageNumber: row.pageNumber,
     updatedAt: toDate(row.updatedAt),
-    href: buildPdfHref({
+    jump: {
       fileName: row.fileName,
       pageNumber: row.pageNumber,
       rects: rect ? [rect] : undefined,
-    }),
+    },
+  };
+}
+
+function annotationRect(row: AnnotationEditRow) {
+  const { x1, y1, x2, y2 } = row;
+  if (![x1, y1, x2, y2].every((n) => typeof n === "number" && Number.isFinite(n))) {
+    return null;
+  }
+  const pad = 0.012;
+  const left = Math.min(x1!, x2!);
+  const top = Math.min(y1!, y2!);
+  const right = Math.max(x1!, x2!);
+  const bottom = Math.max(y1!, y2!);
+  const l = Math.max(0, left - pad);
+  const t = Math.max(0, top - pad);
+  const r = Math.min(1, right + pad);
+  const b = Math.min(1, bottom + pad);
+  return {
+    left: l,
+    top: t,
+    width: Math.max(r - l, 0.02),
+    height: Math.max(b - t, 0.02),
   };
 }
 
 export function fromAnnotation(row: AnnotationEditRow): RecentEditItem {
   const typeLabel = annotationTypeLabel(row.type);
+  const rect = annotationRect(row);
   return {
     key: `annotation-${row.id}`,
     kind: "annotation",
@@ -183,7 +211,11 @@ export function fromAnnotation(row: AnnotationEditRow): RecentEditItem {
     fileName: row.fileName,
     pageNumber: row.pageNumber,
     updatedAt: toDate(row.updatedAt),
-    href: buildPdfHref({ fileName: row.fileName }),
+    jump: {
+      fileName: row.fileName,
+      pageNumber: row.pageNumber,
+      rects: rect ? [rect] : undefined,
+    },
   };
 }
 
